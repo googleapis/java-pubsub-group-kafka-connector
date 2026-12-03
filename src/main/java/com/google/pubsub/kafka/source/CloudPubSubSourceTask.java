@@ -165,7 +165,10 @@ public class CloudPubSubSourceTask extends SourceTask {
                                 .setChannelConfigurator(channel -> channel.usePlaintext())
                                 .build());
                   } else {
-                    builder.setCredentialsProvider(gcpCredentialsProvider).setEndpoint(endpoint);
+                    builder.setCredentialsProvider(gcpCredentialsProvider);
+                    if (!endpoint.isEmpty()) {
+                      builder.setEndpoint(endpoint);
+                    }
                   }
                   if (streamingPullMaxAckDeadlineMs > 0) {
                     builder.setMaxAckExtensionPeriod(

@@ -16,8 +16,6 @@
 package com.google.pubsub.kafka.source;
 
 import com.google.api.gax.core.CredentialsProvider;
-import com.google.api.gax.core.NoCredentialsProvider;
-import com.google.api.gax.grpc.InstantiatingGrpcChannelProvider;
 import com.google.cloud.pubsub.v1.stub.GrpcSubscriberStub;
 import com.google.cloud.pubsub.v1.stub.SubscriberStubSettings;
 import com.google.common.annotations.VisibleForTesting;
@@ -300,10 +298,10 @@ public class CloudPubSubSourceConnector extends SourceConnector {
         .define(
             ConnectorUtils.CPS_ENDPOINT,
             Type.STRING,
-            ConnectorUtils.CPS_DEFAULT_ENDPOINT,
+            "",
             new ConnectorUtils.CpsEndpointValidator(),
             Importance.LOW,
-            "The Pub/Sub endpoint to use.")
+            "The Pub/Sub endpoint to use. When unset, defaults to pubsub.<universe_domain>:443.")
         .define(
             ConnectorUtils.CPS_USE_EMULATOR,
             Type.BOOLEAN,
@@ -324,27 +322,9 @@ public class CloudPubSubSourceConnector extends SourceConnector {
       String endpoint,
       boolean useEmulator) {
     try {
-      // Configure endpoint, credentials and channel based on whether we're using emulator or
-      // production
-      SubscriberStubSettings.Builder settingsBuilder = SubscriberStubSettings.newBuilder();
-      if (useEmulator) {
-        settingsBuilder
-            .setCredentialsProvider(NoCredentialsProvider.create())
-            .setTransportChannelProvider(
-                InstantiatingGrpcChannelProvider.newBuilder()
-                    .setMaxInboundMessageSize(20 << 20) // 20MB
-                    .setEndpoint(endpoint)
-                    .setChannelConfigurator(channel -> channel.usePlaintext())
-                    .build());
-      } else {
-        settingsBuilder
-            .setTransportChannelProvider(
-                SubscriberStubSettings.defaultGrpcTransportProviderBuilder()
-                    .setMaxInboundMessageSize(20 << 20) // 20MB
-                    .build())
-            .setCredentialsProvider(credentialsProvider)
-            .setEndpoint(endpoint);
-      }
+      SubscriberStubSettings stubSettings =
+          CloudPubSubGRPCSubscriber.buildSubscriberStubSettings(
+              credentialsProvider, endpoint, useEmulator);
 
       GetSubscriptionRequest request =
           GetSubscriptionRequest.newBuilder()
@@ -352,7 +332,7 @@ public class CloudPubSubSourceConnector extends SourceConnector {
                   String.format(
                       ConnectorUtils.CPS_SUBSCRIPTION_FORMAT, cpsProject, cpsSubscription))
               .build();
-      try (GrpcSubscriberStub stub = GrpcSubscriberStub.create(settingsBuilder.build())) {
+      try (GrpcSubscriberStub stub = GrpcSubscriberStub.create(stubSettings)) {
         stub.getSubscriptionCallable().call(request);
       }
     } catch (Exception e) {
