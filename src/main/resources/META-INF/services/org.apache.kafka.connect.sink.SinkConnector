@@ -1,0 +1,2 @@
+com.google.pubsub.kafka.sink.CloudPubSubSinkConnector
+com.google.pubsublite.kafka.sink.PubSubLiteSinkConnector

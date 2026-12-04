@@ -27,6 +27,13 @@
 
   <dependencyManagement>
     <dependencies>
+      <!-- Override commons-codec to remediate CVE-2026-119078 until
+           google-cloud-shared-dependencies bumps codec.version >= 1.23.0. -->
+      <dependency>
+        <groupId>commons-codec</groupId>
+        <artifactId>commons-codec</artifactId>
+        <version>1.23.0</version>
+      </dependency>
       <dependency>
         <groupId>com.google.cloud</groupId>
         <artifactId>google-cloud-shared-dependencies</artifactId>
@@ -57,6 +64,21 @@
       <groupId>com.google.cloud</groupId>
       <artifactId>pubsublite-kafka</artifactId>
       <version>1.2.3</version>
+      <exclusions>
+        <!-- Kafka Connect provides the Kafka compression libraries on the worker classpath. -->
+        <exclusion>
+          <groupId>com.github.luben</groupId>
+          <artifactId>zstd-jni</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.lz4</groupId>
+          <artifactId>lz4-java</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.xerial.snappy</groupId>
+          <artifactId>snappy-java</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>com.google.cloud</groupId>
@@ -65,11 +87,6 @@
     <dependency>
       <groupId>com.google.protobuf</groupId>
       <artifactId>protobuf-java</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.kafka</groupId>
-      <artifactId>kafka-clients</artifactId>
-      <version>${kafka.version}</version>
     </dependency>
     <dependency>
       <groupId>com.google.flogger</groupId>
@@ -83,11 +100,6 @@
     <dependency>
       <groupId>com.google.api</groupId>
       <artifactId>gax</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.slf4j</groupId>
-      <artifactId>slf4j-api</artifactId>
-      <version>2.0.17</version>
     </dependency>
     <dependency>
       <groupId>com.google.api</groupId>
@@ -135,6 +147,18 @@
       <groupId>org.apache.kafka</groupId>
       <artifactId>connect-api</artifactId>
       <version>${kafka.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.kafka</groupId>
+      <artifactId>kafka-clients</artifactId>
+      <version>${kafka.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>2.0.17</version>
       <scope>provided</scope>
     </dependency>
 
@@ -247,6 +271,7 @@
                 <exclude>META-INF/*.SF</exclude>
                 <exclude>META-INF/*.DSA</exclude>
                 <exclude>META-INF/*.RSA</exclude>
+                <exclude>META-INF/versions/*/module-info.class</exclude>
               </excludes>
             </filter>
           </filters>
@@ -264,6 +289,29 @@
                   </exclude>
                 </excludes>
               </artifactSet>
+              <!-- Relocate dependencies that can collide with the Kafka Connect worker
+                   classpath (e.g., gRPC ServiceLoader/ContextStorageOverride and OpenTelemetry).
+                   Keep com.google.protobuf unrelocated because ConnectorUtils.SCHEMA_NAME and
+                   CloudPubSubSinkTask expose ByteString across converter boundaries. -->
+              <relocations>
+                <relocation>
+                  <pattern>io.grpc</pattern>
+                  <shadedPattern>com.google.pubsub.kafka.shaded.io.grpc</shadedPattern>
+                  <excludes>
+                    <!-- grpc-netty-shaded already shades Netty internally and binds JNI native
+                         symbols (Epoll/BoringSSL) to the io.grpc.netty.shaded.io.netty package. -->
+                    <exclude>io.grpc.netty.shaded.io.netty.**</exclude>
+                  </excludes>
+                </relocation>
+                <relocation>
+                  <pattern>io.opentelemetry</pattern>
+                  <shadedPattern>com.google.pubsub.kafka.shaded.io.opentelemetry</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.google.common</pattern>
+                  <shadedPattern>com.google.pubsub.kafka.shaded.com.google.common</shadedPattern>
+                </relocation>
+              </relocations>
               <transformers>
                 <transformer
                     implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
