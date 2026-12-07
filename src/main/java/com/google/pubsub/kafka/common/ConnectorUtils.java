@@ -55,18 +55,36 @@ public final class ConnectorUtils {
   public static final String KAFKA_TIMESTAMP_ATTRIBUTE = "kafka.timestamp";
 
   /**
-   * Patterns matching Google Cloud Pub/Sub endpoints: 1. Global: pubsub.googleapis.com 2.
-   * Locational: <region>-pubsub.googleapis.com (e.g. us-central1-pubsub.googleapis.com) 3.
-   * Regional: pubsub.<region>.rep.googleapis.com (e.g. pubsub.us-central1.rep.googleapis.com)
+   * Pattern matching the global Google Cloud Pub/Sub endpoint for {@code googleapis.com}.
+   *
+   * @deprecated Use {@link #isAllowedCpsHost(String)} instead.
    */
+  @Deprecated
   public static final Pattern GLOBAL_ENDPOINT_PATTERN =
       Pattern.compile("^pubsub\\.googleapis\\.com$");
 
+  /**
+   * Pattern matching locational Google Cloud Pub/Sub endpoints for {@code googleapis.com} (e.g.
+   * {@code us-central1-pubsub.googleapis.com}).
+   *
+   * @deprecated Use {@link #isAllowedCpsHost(String)} instead.
+   */
+  @Deprecated
   public static final Pattern LOCATIONAL_ENDPOINT_PATTERN =
       Pattern.compile("^[a-z]+-[a-z]+[0-9]+-pubsub\\.googleapis\\.com$");
 
+  /**
+   * Pattern matching regional Google Cloud Pub/Sub endpoints for {@code googleapis.com} (e.g.
+   * {@code pubsub.us-central1.rep.googleapis.com}).
+   *
+   * @deprecated Use {@link #isAllowedCpsHost(String)} instead.
+   */
+  @Deprecated
   public static final Pattern REGIONAL_REP_ENDPOINT_PATTERN =
       Pattern.compile("^pubsub\\.[a-z]+-[a-z]+[0-9]+\\.rep\\.googleapis\\.com$");
+
+  // Maximum DNS hostname length per RFC 1035; also prevents regex recursion on pathological inputs.
+  private static final int MAX_HOST_LENGTH = 253;
 
   private static final Pattern REGION_PATTERN = Pattern.compile("^[a-z]+(?:-[a-z]+)+[0-9]+[a-z]?$");
 
@@ -84,7 +102,9 @@ public final class ConnectorUtils {
   }
 
   private static boolean isValidUniverseDomain(String universeDomain) {
-    if (universeDomain == null || !isAscii(universeDomain)) {
+    if (universeDomain == null
+        || universeDomain.length() > MAX_HOST_LENGTH
+        || !isAscii(universeDomain)) {
       return false;
     }
     return UNIVERSE_DOMAIN_PATTERN.matcher(universeDomain.toLowerCase(Locale.ROOT)).matches();
@@ -95,10 +115,14 @@ public final class ConnectorUtils {
   }
 
   static boolean isAllowedCpsHost(String host, String universeDomain) {
-    if (host == null || universeDomain == null || !isAscii(host) || !isAscii(universeDomain)) {
+    if (host == null || universeDomain == null || host.length() > MAX_HOST_LENGTH) {
       return false;
     }
-    String normalizedDomain = universeDomain.trim().toLowerCase(Locale.ROOT);
+    String trimmedDomain = universeDomain.trim();
+    if (trimmedDomain.length() > MAX_HOST_LENGTH || !isAscii(host) || !isAscii(trimmedDomain)) {
+      return false;
+    }
+    String normalizedDomain = trimmedDomain.toLowerCase(Locale.ROOT);
     if (!isValidUniverseDomain(normalizedDomain)) {
       return false;
     }

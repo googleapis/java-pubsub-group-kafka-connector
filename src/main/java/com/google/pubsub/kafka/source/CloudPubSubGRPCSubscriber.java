@@ -22,7 +22,6 @@ import com.google.api.gax.core.NoCredentialsProvider;
 import com.google.api.gax.grpc.InstantiatingGrpcChannelProvider;
 import com.google.cloud.pubsub.v1.stub.GrpcSubscriberStub;
 import com.google.cloud.pubsub.v1.stub.SubscriberStubSettings;
-import com.google.common.annotations.VisibleForTesting;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.protobuf.Empty;
 import com.google.pubsub.v1.AcknowledgeRequest;
@@ -123,7 +122,6 @@ public class CloudPubSubGRPCSubscriber implements CloudPubSubSubscriber {
     }
   }
 
-  @VisibleForTesting
   static SubscriberStubSettings buildSubscriberStubSettings(
       CredentialsProvider credentialsProvider, String endpoint, boolean useEmulator)
       throws IOException {

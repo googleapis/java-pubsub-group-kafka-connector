@@ -623,4 +623,18 @@ public class ConnectorUtilsTest {
     assertThrows(
         ConfigException.class, () -> ConnectorUtils.getPubsubEndpoint(true, "", () -> null));
   }
+
+  @Test
+  public void testInvalidEndpoints_excessiveHostLength() {
+    StringBuilder repeatedHyphens = new StringBuilder();
+    for (int i = 0; i < 10000; i++) {
+      repeatedHyphens.append("a-");
+    }
+    String longHost = repeatedHyphens + "a1-pubsub.googleapis.com";
+    assertThat(ConnectorUtils.isAllowedCpsHost(longHost)).isFalse();
+    assertThrows(ConfigException.class, () -> ConnectorUtils.validateEndpoint(longHost + ":443"));
+
+    String longDomain = repeatedHyphens + "a.example.com";
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub." + longDomain, longDomain)).isFalse();
+  }
 }
