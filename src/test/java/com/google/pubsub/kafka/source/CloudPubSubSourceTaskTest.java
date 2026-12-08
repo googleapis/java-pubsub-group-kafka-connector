@@ -532,6 +532,75 @@ public class CloudPubSubSourceTaskTest {
   }
 
   /**
+   * Tests that hash-based partition selection returns a valid non-negative partition when the hash
+   * code is {@link Integer#MIN_VALUE}, while preserving existing partition assignments for other
+   * negative hash codes.
+   */
+  @Test
+  public void testPollWithPartitionSchemeHashKeyMinValueHashCode() throws Exception {
+    String minValueHashKey = "polygenelubricants";
+    assertEquals(Integer.MIN_VALUE, minValueHashKey.hashCode());
+    assertTrue(KAFKA_MESSAGE_KEY_ATTRIBUTE_VALUE.hashCode() < 0);
+    props.put(
+        CloudPubSubSourceConnector.KAFKA_PARTITION_SCHEME_CONFIG,
+        CloudPubSubSourceConnector.PartitionScheme.HASH_KEY.toString());
+    task.start(props);
+    Map<String, String> minValueAttributes = new HashMap<>();
+    minValueAttributes.put(KAFKA_MESSAGE_KEY_ATTRIBUTE, minValueHashKey);
+    Map<String, String> negativeHashAttributes = new HashMap<>();
+    negativeHashAttributes.put(KAFKA_MESSAGE_KEY_ATTRIBUTE, KAFKA_MESSAGE_KEY_ATTRIBUTE_VALUE);
+    ReceivedMessage rm1 = createReceivedMessage(ACK_ID1, CPS_MESSAGE, minValueAttributes, null);
+    ReceivedMessage rm2 = createReceivedMessage(ACK_ID2, CPS_MESSAGE, negativeHashAttributes, null);
+    when(subscriber.pull().get()).thenReturn(ImmutableList.of(rm1, rm2));
+    List<SourceRecord> result = task.poll();
+    assertEquals(2, result.size());
+    // 2147483648 % 3 == 2
+    assertEquals(Integer.valueOf(2), result.get(0).kafkaPartition());
+    // Math.abs("jumped".hashCode()) % 3 == Math.abs(-1148867251) % 3 == 1
+    assertEquals(Integer.valueOf(1), result.get(1).kafkaPartition());
+  }
+
+  /**
+   * Tests that ordering-key partition selection returns a valid non-negative partition when the
+   * ordering key's hash code is {@link Integer#MIN_VALUE}.
+   */
+  @Test
+  public void testPollWithPartitionSchemeOrderingKeyMinValueHashCode() throws Exception {
+    String minValueHashOrderingKey = "polygenelubricants";
+    assertEquals(Integer.MIN_VALUE, minValueHashOrderingKey.hashCode());
+    props.put(
+        CloudPubSubSourceConnector.KAFKA_PARTITION_SCHEME_CONFIG,
+        CloudPubSubSourceConnector.PartitionScheme.ORDERING_KEY.toString());
+    task.start(props);
+    ReceivedMessage rm =
+        createReceivedMessage(ACK_ID1, CPS_MESSAGE, new HashMap<>(), minValueHashOrderingKey);
+    when(subscriber.pull().get()).thenReturn(ImmutableList.of(rm));
+    List<SourceRecord> result = task.poll();
+    assertEquals(1, result.size());
+    assertEquals(Integer.valueOf(2), result.get(0).kafkaPartition());
+  }
+
+  /**
+   * Tests that hash-value partition selection returns a valid non-negative partition when the
+   * value's hash code is {@link Integer#MIN_VALUE}.
+   */
+  @Test
+  public void testSelectPartitionHashValueMinValueHashCode() {
+    props.put(
+        CloudPubSubSourceConnector.KAFKA_PARTITION_SCHEME_CONFIG,
+        CloudPubSubSourceConnector.PartitionScheme.HASH_VALUE.toString());
+    task.start(props);
+    Object minValueHashObject =
+        new Object() {
+          @Override
+          public int hashCode() {
+            return Integer.MIN_VALUE;
+          }
+        };
+    assertEquals(Integer.valueOf(2), task.selectPartition(null, minValueHashObject, null));
+  }
+
+  /**
    * Tests that the correct partition is assigned when the partition scheme is "round_robin". The
    * tests makes sure to submit an approrpriate number of messages to poll() so that all partitions
    * in the round robin are hit once.
