@@ -196,16 +196,37 @@ public class ConnectorUtilsTest {
         ConfigException.class,
         () -> ConnectorUtils.validateEndpoint("pubsub.us-central.rep.googleapis.com:443"));
 
-    // Multiple hyphens in region name
+    // Malformed multi-hyphen region names (missing trailing number, double/leading hyphen,
+    // hyphen before trailing number)
     assertThrows(
         ConfigException.class,
         () -> ConnectorUtils.validateEndpoint("a-b-c-pubsub.googleapis.com:443"));
     assertThrows(
         ConfigException.class,
-        () -> ConnectorUtils.validateEndpoint("pubsub.a-b-c1.rep.googleapis.com:443"));
+        () -> ConnectorUtils.validateEndpoint("a--b1-pubsub.googleapis.com:443"));
+    assertThrows(
+        ConfigException.class,
+        () -> ConnectorUtils.validateEndpoint("-us-east1-pubsub.googleapis.com:443"));
     assertThrows(
         ConfigException.class,
         () -> ConnectorUtils.validateEndpoint("us-central-1-pubsub.googleapis.com:443"));
+  }
+
+  @Test
+  public void testValidMultiHyphenRegionEndpoints() {
+    String customDomain = "my-universe.example.com";
+    ConnectorUtils.validateEndpoint(
+        "region-sub-east1-pubsub." + customDomain + ":443", customDomain);
+    ConnectorUtils.validateEndpoint(
+        "region-alt-east1-pubsub." + customDomain + ":443", customDomain);
+    ConnectorUtils.validateEndpoint(
+        "region-sub-west2-pubsub." + customDomain + ":443", customDomain);
+    ConnectorUtils.validateEndpoint(
+        "u-region-sub-east1-pubsub." + customDomain + ":443", customDomain);
+    ConnectorUtils.validateEndpoint(
+        "pubsub.region-sub-east1.rep." + customDomain + ":443", customDomain);
+    ConnectorUtils.validateEndpoint(
+        "pubsub.u-region-sub-east1.rep." + customDomain + ":443", customDomain);
   }
 
   @Test
@@ -303,7 +324,8 @@ public class ConnectorUtilsTest {
     assertThat(validator.toString())
         .isEqualTo(
             "Official Cloud Pub/Sub endpoint in '<host>:<port>' format (e.g.,"
-                + " 'pubsub.googleapis.com:443')");
+                + " 'pubsub.googleapis.com:443'), or empty to use the default for the universe"
+                + " domain");
   }
 
   @Test
@@ -337,11 +359,14 @@ public class ConnectorUtilsTest {
     ConnectorUtils.CpsEndpointValidator validator =
         new ConnectorUtils.CpsEndpointValidator(() -> "true");
 
-    // Official endpoints pass
+    // Official endpoints and unset/empty endpoints pass
     validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "pubsub.googleapis.com:443");
     validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "us-central1-pubsub.googleapis.com:443");
     validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "pubsub.us-central1.rep.googleapis.com:443");
     validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "PUBSUB.GOOGLEAPIS.COM:443");
+    validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, null);
+    validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "");
+    validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "   ");
 
     // Unofficial or invalid endpoints fail
     assertThrows(
@@ -356,10 +381,6 @@ public class ConnectorUtilsTest {
     assertThrows(
         ConfigException.class,
         () -> validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "pubsub.googleapis.com"));
-    assertThrows(
-        ConfigException.class, () -> validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, null));
-    assertThrows(
-        ConfigException.class, () -> validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, ""));
   }
 
   @Test
@@ -473,5 +494,147 @@ public class ConnectorUtilsTest {
             ConfigException.class,
             () -> ConnectorUtils.validateEndpoint("pubsub.googleapis.com:invalid"));
     assertThat(portNotNumberEx).hasMessageThat().contains("Port must be between 1 and 65535.");
+  }
+
+  @Test
+  public void testIsAllowedCpsHost_customUniverseDomain() {
+    String customDomain = "my-universe.example.com";
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.my-universe.example.com", customDomain))
+        .isTrue();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost(
+                "u-region-west1-pubsub.my-universe.example.com", customDomain))
+        .isTrue();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost(
+                "u-region-east1-pubsub.my-universe.example.com", customDomain))
+        .isTrue();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost(
+                "u-region-east1a-pubsub.my-universe.example.com", customDomain))
+        .isTrue();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost(
+                "pubsub.u-region-west1.rep.my-universe.example.com", customDomain))
+        .isTrue();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost(
+                "pubsub.u-region-east1a.rep.my-universe.example.com", customDomain))
+        .isTrue();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost(
+                "PUBSUB.MY-UNIVERSE.EXAMPLE.COM", "MY-UNIVERSE.EXAMPLE.COM"))
+        .isTrue();
+
+    // Cross-universe default hosts rejected when universe domain is custom
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.googleapis.com", customDomain)).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("us-central1-pubsub.googleapis.com", customDomain))
+        .isFalse();
+    assertThat(
+            ConnectorUtils.isAllowedCpsHost("pubsub.us-central1.rep.googleapis.com", customDomain))
+        .isFalse();
+
+    // Cross-universe custom hosts rejected when universe domain is default
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.my-universe.example.com")).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("u-region-west1-pubsub.my-universe.example.com"))
+        .isFalse();
+
+    // Malformed universe domains, IPv4 literals, and non-ASCII characters fail closed
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.googleapis.com", null)).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.googleapis.com", "")).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.localhost", "localhost")).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.evil.com", "evil.com/path")).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.127.0.0.1", "127.0.0.1")).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.169.254.169.254", "169.254.169.254"))
+        .isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.example.\u212Aom", "example.kom")).isFalse();
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub.example.kom", "example.\u212Aom")).isFalse();
+  }
+
+  @Test
+  public void testCpsEndpointValidator_customUniverseDomain() {
+    ConnectorUtils.CpsEndpointValidator validator =
+        new ConnectorUtils.CpsEndpointValidator(() -> "true", () -> "custom-universe.example");
+
+    // Empty / unset endpoint allowed (GAX derives pubsub.custom-universe.example:443)
+    validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, null);
+    validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "");
+
+    // Official endpoints for configured universe domain pass
+    validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "pubsub.custom-universe.example:443");
+    validator.ensureValid(
+        ConnectorUtils.CPS_ENDPOINT, "u-region-east1-pubsub.custom-universe.example:443");
+    validator.ensureValid(
+        ConnectorUtils.CPS_ENDPOINT, "u-region-east1a-pubsub.custom-universe.example:443");
+    validator.ensureValid(
+        ConnectorUtils.CPS_ENDPOINT, "pubsub.u-region-east1.rep.custom-universe.example:443");
+    validator.ensureValid(
+        ConnectorUtils.CPS_ENDPOINT, "pubsub.u-region-east1a.rep.custom-universe.example:443");
+
+    // Default-universe endpoints and arbitrary endpoints are rejected
+    assertThrows(
+        ConfigException.class,
+        () -> validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "pubsub.googleapis.com:443"));
+    assertThrows(
+        ConfigException.class,
+        () ->
+            validator.ensureValid(
+                ConnectorUtils.CPS_ENDPOINT, "us-central1-pubsub.googleapis.com:443"));
+    assertThrows(
+        ConfigException.class,
+        () -> validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "evil.com:443"));
+    assertThrows(
+        ConfigException.class,
+        () -> validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "localhost:8085"));
+  }
+
+  @Test
+  public void testCpsEndpointValidator_defaultsToDefaultDomainWhenUniverseEnvUnset() {
+    for (String unsetUniverse : Arrays.asList(null, "", "   ")) {
+      ConnectorUtils.CpsEndpointValidator validator =
+          new ConnectorUtils.CpsEndpointValidator(() -> "true", () -> unsetUniverse);
+
+      validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "");
+      validator.ensureValid(ConnectorUtils.CPS_ENDPOINT, "pubsub.googleapis.com:443");
+      assertThrows(
+          ConfigException.class,
+          () ->
+              validator.ensureValid(
+                  ConnectorUtils.CPS_ENDPOINT, "pubsub.custom-universe.example:443"));
+    }
+  }
+
+  @Test
+  public void testGetPubsubEndpoint() {
+    assertThat(ConnectorUtils.getPubsubEndpoint(false, "", () -> null)).isEmpty();
+    assertThat(ConnectorUtils.getPubsubEndpoint(false, null, () -> null)).isEmpty();
+    assertThat(ConnectorUtils.getPubsubEndpoint(false, "  ", () -> null)).isEmpty();
+    assertThat(
+            ConnectorUtils.getPubsubEndpoint(
+                false, " us-central1-pubsub.googleapis.com:443 ", () -> "localhost:8085"))
+        .isEqualTo("us-central1-pubsub.googleapis.com:443");
+
+    assertThat(ConnectorUtils.getPubsubEndpoint(true, "", () -> "localhost:8085"))
+        .isEqualTo("localhost:8085");
+    assertThat(ConnectorUtils.getPubsubEndpoint(true, "other:9999", () -> "localhost:8085"))
+        .isEqualTo("localhost:8085");
+    assertThat(ConnectorUtils.getPubsubEndpoint(true, "localhost:8085", () -> null))
+        .isEqualTo("localhost:8085");
+    assertThrows(
+        ConfigException.class, () -> ConnectorUtils.getPubsubEndpoint(true, "", () -> null));
+  }
+
+  @Test
+  public void testInvalidEndpoints_excessiveHostLength() {
+    StringBuilder repeatedHyphens = new StringBuilder();
+    for (int i = 0; i < 10000; i++) {
+      repeatedHyphens.append("a-");
+    }
+    String longHost = repeatedHyphens + "a1-pubsub.googleapis.com";
+    assertThat(ConnectorUtils.isAllowedCpsHost(longHost)).isFalse();
+    assertThrows(ConfigException.class, () -> ConnectorUtils.validateEndpoint(longHost + ":443"));
+
+    String longDomain = repeatedHyphens + "a.example.com";
+    assertThat(ConnectorUtils.isAllowedCpsHost("pubsub." + longDomain, longDomain)).isFalse();
   }
 }

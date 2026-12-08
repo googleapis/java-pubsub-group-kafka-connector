@@ -37,6 +37,8 @@ public final class ConnectorUtils {
   public static final String CPS_TOPIC_CONFIG = "cps.topic";
   public static final String CPS_ENDPOINT = "cps.endpoint";
   public static final String CPS_DEFAULT_ENDPOINT = "pubsub.googleapis.com:443";
+  static final String GOOGLE_CLOUD_UNIVERSE_DOMAIN = "GOOGLE_CLOUD_UNIVERSE_DOMAIN";
+  static final String DEFAULT_UNIVERSE_DOMAIN = "googleapis.com";
   public static final String CPS_USE_EMULATOR = "cps.useEmulator";
   public static final String PUBSUB_EMULATOR_HOST = "PUBSUB_EMULATOR_HOST";
   public static final String CPS_ENFORCE_OFFICIAL_ENDPOINTS = "CPS_ENFORCE_OFFICIAL_ENDPOINTS";
@@ -53,30 +55,107 @@ public final class ConnectorUtils {
   public static final String KAFKA_TIMESTAMP_ATTRIBUTE = "kafka.timestamp";
 
   /**
-   * Patterns matching Google Cloud Pub/Sub endpoints: 1. Global: pubsub.googleapis.com 2.
-   * Locational: <region>-pubsub.googleapis.com (e.g. us-central1-pubsub.googleapis.com) 3.
-   * Regional: pubsub.<region>.rep.googleapis.com (e.g. pubsub.us-central1.rep.googleapis.com)
+   * Pattern matching the global Google Cloud Pub/Sub endpoint for {@code googleapis.com}.
+   *
+   * @deprecated Use {@link #isAllowedCpsHost(String)} instead.
    */
+  @Deprecated
   public static final Pattern GLOBAL_ENDPOINT_PATTERN =
       Pattern.compile("^pubsub\\.googleapis\\.com$");
 
+  /**
+   * Pattern matching locational Google Cloud Pub/Sub endpoints for {@code googleapis.com} (e.g.
+   * {@code us-central1-pubsub.googleapis.com}).
+   *
+   * @deprecated Use {@link #isAllowedCpsHost(String)} instead.
+   */
+  @Deprecated
   public static final Pattern LOCATIONAL_ENDPOINT_PATTERN =
       Pattern.compile("^[a-z]+-[a-z]+[0-9]+-pubsub\\.googleapis\\.com$");
 
+  /**
+   * Pattern matching regional Google Cloud Pub/Sub endpoints for {@code googleapis.com} (e.g.
+   * {@code pubsub.us-central1.rep.googleapis.com}).
+   *
+   * @deprecated Use {@link #isAllowedCpsHost(String)} instead.
+   */
+  @Deprecated
   public static final Pattern REGIONAL_REP_ENDPOINT_PATTERN =
       Pattern.compile("^pubsub\\.[a-z]+-[a-z]+[0-9]+\\.rep\\.googleapis\\.com$");
 
+  // Maximum DNS hostname length per RFC 1035; also prevents regex recursion on pathological inputs.
+  private static final int MAX_HOST_LENGTH = 253;
+
+  private static final Pattern REGION_PATTERN = Pattern.compile("^[a-z]+(?:-[a-z]+)+[0-9]+[a-z]?$");
+
+  private static final Pattern UNIVERSE_DOMAIN_PATTERN =
+      Pattern.compile(
+          "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}$");
+
+  private static boolean isAscii(String value) {
+    for (int i = 0; i < value.length(); i++) {
+      if (value.charAt(i) >= 128) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isValidUniverseDomain(String universeDomain) {
+    if (universeDomain == null
+        || universeDomain.length() > MAX_HOST_LENGTH
+        || !isAscii(universeDomain)) {
+      return false;
+    }
+    return UNIVERSE_DOMAIN_PATTERN.matcher(universeDomain.toLowerCase(Locale.ROOT)).matches();
+  }
+
   public static boolean isAllowedCpsHost(String host) {
-    if (host == null) {
+    return isAllowedCpsHost(host, DEFAULT_UNIVERSE_DOMAIN);
+  }
+
+  static boolean isAllowedCpsHost(String host, String universeDomain) {
+    if (host == null || universeDomain == null || host.length() > MAX_HOST_LENGTH) {
+      return false;
+    }
+    String trimmedDomain = universeDomain.trim();
+    if (trimmedDomain.length() > MAX_HOST_LENGTH || !isAscii(host) || !isAscii(trimmedDomain)) {
+      return false;
+    }
+    String normalizedDomain = trimmedDomain.toLowerCase(Locale.ROOT);
+    if (!isValidUniverseDomain(normalizedDomain)) {
       return false;
     }
     String normalizedHost = host.toLowerCase(Locale.ROOT);
-    return GLOBAL_ENDPOINT_PATTERN.matcher(normalizedHost).matches()
-        || LOCATIONAL_ENDPOINT_PATTERN.matcher(normalizedHost).matches()
-        || REGIONAL_REP_ENDPOINT_PATTERN.matcher(normalizedHost).matches();
+    if (normalizedHost.equals("pubsub." + normalizedDomain)) {
+      return true;
+    }
+
+    String locationalSuffix = "-pubsub." + normalizedDomain;
+    if (normalizedHost.endsWith(locationalSuffix)) {
+      String region =
+          normalizedHost.substring(0, normalizedHost.length() - locationalSuffix.length());
+      return REGION_PATTERN.matcher(region).matches();
+    }
+
+    String regionalPrefix = "pubsub.";
+    String regionalSuffix = ".rep." + normalizedDomain;
+    if (normalizedHost.startsWith(regionalPrefix) && normalizedHost.endsWith(regionalSuffix)) {
+      int start = regionalPrefix.length();
+      int end = normalizedHost.length() - regionalSuffix.length();
+      if (end > start) {
+        return REGION_PATTERN.matcher(normalizedHost.substring(start, end)).matches();
+      }
+    }
+
+    return false;
   }
 
   public static void validateEndpoint(String endpoint) {
+    validateEndpoint(endpoint, DEFAULT_UNIVERSE_DOMAIN);
+  }
+
+  static void validateEndpoint(String endpoint, String universeDomain) {
     if (endpoint == null || endpoint.trim().isEmpty()) {
       throw new ConfigException(CPS_ENDPOINT, endpoint, "Endpoint cannot be null or empty.");
     }
@@ -100,7 +179,7 @@ public final class ConnectorUtils {
     String host = trimmed.substring(0, colonIndex);
     String portStr = trimmed.substring(colonIndex + 1);
 
-    if (!isAllowedCpsHost(host)) {
+    if (!isAllowedCpsHost(host, universeDomain)) {
       throw new ConfigException(
           CPS_ENDPOINT, endpoint, "Host is not an allowed Cloud Pub/Sub endpoint.");
     }
@@ -119,13 +198,21 @@ public final class ConnectorUtils {
   /** Validator class for {@link ConnectorUtils#CPS_ENDPOINT}. */
   public static final class CpsEndpointValidator implements ConfigDef.Validator {
     private final Supplier<String> envLookup;
+    private final Supplier<String> universeDomainLookup;
 
     public CpsEndpointValidator() {
-      this(() -> System.getenv(CPS_ENFORCE_OFFICIAL_ENDPOINTS));
+      this(
+          () -> System.getenv(CPS_ENFORCE_OFFICIAL_ENDPOINTS),
+          () -> System.getenv(GOOGLE_CLOUD_UNIVERSE_DOMAIN));
     }
 
     CpsEndpointValidator(Supplier<String> envLookup) {
+      this(envLookup, () -> DEFAULT_UNIVERSE_DOMAIN);
+    }
+
+    CpsEndpointValidator(Supplier<String> envLookup, Supplier<String> universeDomainLookup) {
       this.envLookup = envLookup;
+      this.universeDomainLookup = universeDomainLookup;
     }
 
     @Override
@@ -135,13 +222,20 @@ public final class ConnectorUtils {
           && !Objects.equals(enforceOfficialEndpoints, "1")) {
         return;
       }
-      validateEndpoint(o == null ? null : o.toString());
+      if (o == null || o.toString().trim().isEmpty()) {
+        return;
+      }
+      String universeDomain = universeDomainLookup.get();
+      if (universeDomain == null || universeDomain.trim().isEmpty()) {
+        universeDomain = DEFAULT_UNIVERSE_DOMAIN;
+      }
+      validateEndpoint(o.toString(), universeDomain);
     }
 
     @Override
     public String toString() {
       return "Official Cloud Pub/Sub endpoint in '<host>:<port>' format (e.g.,"
-          + " 'pubsub.googleapis.com:443')";
+          + " 'pubsub.googleapis.com:443'), or empty to use the default for the universe domain";
     }
   }
 
@@ -164,13 +258,32 @@ public final class ConnectorUtils {
   // Resolve the endpoint. When using the emulator, prefer PUBSUB_EMULATOR_HOST and fall back to
   // the configured cps.endpoint.
   public static String getPubsubEndpoint(boolean useEmulator, String cpsEndpoint) {
+    return getPubsubEndpoint(useEmulator, cpsEndpoint, () -> System.getenv(PUBSUB_EMULATOR_HOST));
+  }
+
+  static String getPubsubEndpoint(
+      boolean useEmulator, String cpsEndpoint, Supplier<String> emulatorHostLookup) {
+    String endpoint = cpsEndpoint == null ? "" : cpsEndpoint.trim();
     if (useEmulator) {
-      String emulatorHost = System.getenv(PUBSUB_EMULATOR_HOST);
-      if (emulatorHost != null && !emulatorHost.isEmpty()) {
-        return emulatorHost;
+      String emulatorHost = emulatorHostLookup.get();
+      if (emulatorHost != null && !emulatorHost.trim().isEmpty()) {
+        return emulatorHost.trim();
       }
+      if (!endpoint.isEmpty()) {
+        return endpoint;
+      }
+      throw new ConfigException(
+          CPS_ENDPOINT,
+          cpsEndpoint,
+          "When "
+              + CPS_USE_EMULATOR
+              + " is true, either "
+              + PUBSUB_EMULATOR_HOST
+              + " or "
+              + CPS_ENDPOINT
+              + " must be set.");
     }
 
-    return cpsEndpoint;
+    return endpoint;
   }
 }

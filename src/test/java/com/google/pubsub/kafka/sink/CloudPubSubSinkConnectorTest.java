@@ -56,4 +56,10 @@ public class CloudPubSubSinkConnectorTest {
   public void testTaskClass() {
     assertEquals(CloudPubSubSinkTask.class, connector.taskClass());
   }
+
+  @Test
+  public void testConfigDefaultsEndpointToEmpty() {
+    Map<String, Object> parsed = connector.config().parse(props);
+    assertEquals("", parsed.get(ConnectorUtils.CPS_ENDPOINT));
+  }
 }

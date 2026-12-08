@@ -109,31 +109,8 @@ public class CloudPubSubGRPCSubscriber implements CloudPubSubSubscriber {
       }
       log.info("Creating subscriber.");
 
-      // Configure endpoint, credentials and channel based on whether we're using emulator or
-      // production
-      SubscriberStubSettings subscriberStubSettings;
-      if (useEmulator) {
-        subscriberStubSettings =
-            SubscriberStubSettings.newBuilder()
-                .setCredentialsProvider(NoCredentialsProvider.create())
-                .setTransportChannelProvider(
-                    InstantiatingGrpcChannelProvider.newBuilder()
-                        .setMaxInboundMessageSize(20 << 20) // 20MB
-                        .setEndpoint(endpoint)
-                        .setChannelConfigurator(channel -> channel.usePlaintext())
-                        .build())
-                .build();
-      } else {
-        subscriberStubSettings =
-            SubscriberStubSettings.newBuilder()
-                .setTransportChannelProvider(
-                    SubscriberStubSettings.defaultGrpcTransportProviderBuilder()
-                        .setMaxInboundMessageSize(20 << 20) // 20MB
-                        .build())
-                .setCredentialsProvider(gcpCredentialsProvider)
-                .setEndpoint(endpoint)
-                .build();
-      }
+      SubscriberStubSettings subscriberStubSettings =
+          buildSubscriberStubSettings(gcpCredentialsProvider, endpoint, useEmulator);
       subscriber = GrpcSubscriberStub.create(subscriberStubSettings);
       // We change the subscriber every 25 - 35 minutes in order to avoid GOAWAY errors.
       nextSubscriberResetTime =
@@ -143,5 +120,34 @@ public class CloudPubSubGRPCSubscriber implements CloudPubSubSubscriber {
     } catch (IOException e) {
       throw new RuntimeException("Could not create subscriber stub; no subscribing can occur.", e);
     }
+  }
+
+  static SubscriberStubSettings buildSubscriberStubSettings(
+      CredentialsProvider credentialsProvider, String endpoint, boolean useEmulator)
+      throws IOException {
+    // Configure endpoint, credentials and channel based on whether we're using emulator or
+    // production
+    if (useEmulator) {
+      return SubscriberStubSettings.newBuilder()
+          .setCredentialsProvider(NoCredentialsProvider.create())
+          .setTransportChannelProvider(
+              InstantiatingGrpcChannelProvider.newBuilder()
+                  .setMaxInboundMessageSize(20 << 20) // 20MB
+                  .setEndpoint(endpoint)
+                  .setChannelConfigurator(channel -> channel.usePlaintext())
+                  .build())
+          .build();
+    }
+    SubscriberStubSettings.Builder settingsBuilder =
+        SubscriberStubSettings.newBuilder()
+            .setTransportChannelProvider(
+                SubscriberStubSettings.defaultGrpcTransportProviderBuilder()
+                    .setMaxInboundMessageSize(20 << 20) // 20MB
+                    .build())
+            .setCredentialsProvider(credentialsProvider);
+    if (endpoint != null && !endpoint.isEmpty()) {
+      settingsBuilder.setEndpoint(endpoint);
+    }
+    return settingsBuilder.build();
   }
 }

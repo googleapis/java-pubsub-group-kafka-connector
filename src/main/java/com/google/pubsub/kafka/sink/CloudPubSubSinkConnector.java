@@ -285,10 +285,10 @@ public class CloudPubSubSinkConnector extends SinkConnector {
         .define(
             ConnectorUtils.CPS_ENDPOINT,
             Type.STRING,
-            ConnectorUtils.CPS_DEFAULT_ENDPOINT,
+            "",
             new ConnectorUtils.CpsEndpointValidator(),
             Importance.LOW,
-            "The Pub/Sub endpoint to use.")
+            "The Pub/Sub endpoint to use. When unset, defaults to pubsub.<universe_domain>:443.")
         .define(
             ConnectorUtils.CPS_USE_EMULATOR,
             Type.BOOLEAN,

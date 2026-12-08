@@ -20,7 +20,10 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
+import com.google.api.gax.core.NoCredentialsProvider;
+import com.google.cloud.pubsub.v1.stub.SubscriberStubSettings;
 import com.google.pubsub.kafka.common.ConnectorCredentialsProvider;
 import com.google.pubsub.kafka.common.ConnectorUtils;
 import java.util.HashMap;
@@ -80,11 +83,51 @@ public class CloudPubSubSourceConnectorTest {
             anyString(),
             anyBoolean());
     connector.start(props);
+    verify(connector)
+        .verifySubscription(
+            eq(CPS_PROJECT),
+            eq(CPS_SUBSCRIPTION),
+            any(ConnectorCredentialsProvider.class),
+            eq(""),
+            eq(false));
     List<Map<String, String>> taskConfigs = connector.taskConfigs(NUM_TASKS);
     assertEquals(taskConfigs.size(), NUM_TASKS);
     for (int i = 0; i < taskConfigs.size(); ++i) {
       assertEquals(taskConfigs.get(i), props);
     }
+  }
+
+  @Test
+  public void testConfigDefaultsEndpointToEmpty() {
+    Map<String, Object> parsed = connector.config().parse(props);
+    assertEquals("", parsed.get(ConnectorUtils.CPS_ENDPOINT));
+  }
+
+  @Test
+  public void testBuildSubscriberStubSettings_usesEnvUniverseDomainWhenUnset() throws Exception {
+    SubscriberStubSettings settings =
+        CloudPubSubGRPCSubscriber.buildSubscriberStubSettings(
+            NoCredentialsProvider.create(), "", false);
+    String envUniverse = System.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN");
+    String expectedUniverse = envUniverse == null ? "googleapis.com" : envUniverse;
+    assertEquals(expectedUniverse, settings.getUniverseDomain());
+    assertEquals("pubsub." + expectedUniverse + ":443", settings.getEndpoint());
+  }
+
+  @Test
+  public void testBuildSubscriberStubSettings_explicitEndpointOverridesDefault() throws Exception {
+    SubscriberStubSettings settings =
+        CloudPubSubGRPCSubscriber.buildSubscriberStubSettings(
+            NoCredentialsProvider.create(), "us-central1-pubsub.googleapis.com:443", false);
+    assertEquals("us-central1-pubsub.googleapis.com:443", settings.getEndpoint());
+  }
+
+  @Test
+  public void testBuildSubscriberStubSettings_emulatorMode() throws Exception {
+    SubscriberStubSettings settings =
+        CloudPubSubGRPCSubscriber.buildSubscriberStubSettings(
+            NoCredentialsProvider.create(), "localhost:8085", true);
+    assertEquals("localhost:8085", settings.getEndpoint());
   }
 
   @Test
