@@ -336,21 +336,26 @@ public class CloudPubSubSourceTask extends SourceTask {
   }
 
   /** Return the partition a message should go to based on {@link #kafkaPartitionScheme}. */
-  private Integer selectPartition(Object key, Object value, String orderingKey) {
+  @VisibleForTesting
+  Integer selectPartition(Object key, Object value, String orderingKey) {
     if (kafkaPartitionScheme.equals(PartitionScheme.HASH_KEY)) {
-      return key == null ? 0 : Math.abs(key.hashCode()) % kafkaPartitions;
+      return key == null ? 0 : partitionForHash(key.hashCode());
     } else if (kafkaPartitionScheme.equals(PartitionScheme.HASH_VALUE)) {
-      return Math.abs(value.hashCode()) % kafkaPartitions;
+      return partitionForHash(value.hashCode());
     } else if (kafkaPartitionScheme.equals(PartitionScheme.KAFKA_PARTITIONER)) {
       return null;
     } else if (kafkaPartitionScheme.equals(PartitionScheme.ORDERING_KEY)
         && orderingKey != null
         && !orderingKey.isEmpty()) {
-      return Math.abs(orderingKey.hashCode()) % kafkaPartitions;
+      return partitionForHash(orderingKey.hashCode());
     } else {
       currentRoundRobinPartition = ++currentRoundRobinPartition % kafkaPartitions;
       return currentRoundRobinPartition;
     }
+  }
+
+  private int partitionForHash(int hashCode) {
+    return (int) (Math.abs((long) hashCode) % kafkaPartitions);
   }
 
   private Long getLongValue(String timestamp) {
