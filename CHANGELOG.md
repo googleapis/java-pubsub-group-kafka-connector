@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.4.0](https://github.com/googleapis/java-pubsub-group-kafka-connector/compare/v1.3.3...v1.4.0) (2026-12-09)
+
+
+### Features
+
+* Add Pub/Sub emulator support for source connector ([#429](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/429)) ([0e41e2a](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/0e41e2a6aaf32ebfbc3b1933a89b80aadbd3942d))
+* Add support for Pub/Sub emulator configuration ([#399](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/399)) ([3d601ef](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/3d601ef6d993e22007d48a11d1431221a3e484c9))
+* Conditionally validate official Cloud Pub/Sub endpoints ([#436](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/436)) ([4bb338e](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/4bb338ed3d5822dddd2eb44e0fa735fd25923e1e))
+* Use self-signed JWTs with ServiceAccountCredentials in ConnectorCredentialsProvider ([#433](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/433)) ([e1dd4e1](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/e1dd4e1edb51729613f15e6edcf3ad45a4546b35))
+
+
+### Bug Fixes
+
+* Avoid negative partition index when hashCode is Integer.MIN_VALUE ([#449](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/449)) ([948645e](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/948645e341252e511fb30c5fbfc0d20e5d0e2276))
+* Fix README.md Default value for maxBufferBytes ([#412](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/412)) ([dbc8045](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/dbc80452751bdc603758e58aa5a456fd50d413e7))
+* Handle empty string message values in CloudPubSubSinkTask ([#431](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/431)) ([3dba618](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/3dba6187d8ee3df0739eba89f198a87d264559b2))
+* Omit default cps.endpoint and validate against GOOGLE_CLOUD_UNIVERSE_DOMAIN ([#446](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/446)) ([7f1ad00](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/7f1ad007881e05165ad990ce7fa92a910c5c8653))
+* Relocate shaded dependencies, pin commons-codec 1.23.0, and add ServiceLoader manifests ([#447](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/447)) ([3d89cd8](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/3d89cd86899bc56ec7ef23cf5c05a9d43c6602e7))
+* Update renovate config check to use npx ([#425](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/425)) ([2e4873f](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/2e4873f4b904defa9770a688fd07457c96827ff2))
+
+
+### Dependencies
+
+* Update dependency com.google.cloud:google-cloud-bom to v0.275.0 ([#413](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/413)) ([3660477](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/36604775d90ab3040fe3ab60793d932c452de2d1))
+* Update dependency com.google.cloud:google-cloud-shared-dependencies to v3.73.0 ([#409](https://github.com/googleapis/java-pubsub-group-kafka-connector/issues/409)) ([81a9786](https://github.com/googleapis/java-pubsub-group-kafka-connector/commit/81a978609d75f48cee7c38b0ec5a0ffb5f935e85))
+
 ## [1.3.3](https://github.com/googleapis/java-pubsub-group-kafka-connector/compare/v1.3.2...v1.3.3) (2025-12-06)
 
 
